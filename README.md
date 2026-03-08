@@ -29,6 +29,12 @@ The framework is built on Playwright's Python sync API, `pytest`, and `pytest-pl
 
 The main design goal was maximum clarity. This assignment is small enough that a straightforward, readable framework is more valuable than introducing extra abstraction or tooling for its own sake.
 
+At implementation level, that means the framework deliberately keeps three layers only:
+
+- `tests/pages/base_page.py` for cross-page mechanics
+- `tests/pages/login_page.py` and `tests/pages/dashboard_page.py` for page-specific flows
+- `tests/test_*.py` modules for scenario assertions
+
 ### Architecture
 
 ```
@@ -38,6 +44,19 @@ BasePage  ->  LoginPage / DashboardPage  ->  test modules
 - `BasePage` contains only shared mechanics: navigation, `data-testid` lookup, localStorage helpers, and a count-based wait helper.
 - `LoginPage` and `DashboardPage` model page-specific behavior without wrapping every Playwright action behind a custom abstraction.
 - Test modules stay focused on business scenarios and assertions rather than selectors.
+
+In practice, the Page Object Model is used to expose business actions such as `login()`, `add_task()`, `delete_task()`, `add_urgent_event()`, and `open_events_section()` rather than low-level click/fill wrappers for every element. That keeps the tests readable while still making failures traceable back to the UI.
+
+Example from the implemented flow:
+
+```python
+@pytest.fixture()
+def authenticated_dashboard(login_page: LoginPage, dashboard_page: DashboardPage) -> DashboardPage:
+    login_page.open()
+    login_page.login_as_default_user()
+    dashboard_page.should_be_visible()
+    return dashboard_page
+```
 
 This keeps the framework maintainable. The page objects remove duplication, but the suite still reads like Playwright rather than a second test framework layered on top of it.
 
@@ -50,12 +69,22 @@ This keeps the framework maintainable. The page objects remove duplication, but 
 - The sync Playwright API was chosen intentionally: for this scope, linear test code is easier to read and review than introducing async ceremony without a practical payoff.
 - Reporting stays with `pytest-html` and Playwright artifacts instead of adding Allure, because the built-in output already gives enough evidence for this project while keeping setup and documentation lighter.
 
+This combination also maps well to the way the suite is written today:
+
+- `pytest.mark.parametrize` is used for repeated validation paths instead of duplicated tests.
+- `pytest-playwright` supplies the browser/context/page lifecycle and isolates state per test.
+- `pytest.ini` centralizes execution defaults, report generation, screenshots, and traces.
+- `pytest_collection_modifyitems()` in `conftest.py` enforces a logical execution order for review and debugging.
+
 ### Reliability Choices
 
 - Synchronization is state-based where possible: visibility, counts, and URL waits instead of fixed sleeps.
 - Browser settings such as viewport and `slow_mo` are centralized in `conftest.py`.
 - Environment values such as base URL, credentials, and timeouts come from `tests/.env` through `tests/config/settings.py`.
 - Failure diagnostics come from pytest-playwright and pytest-html rather than custom reporting hooks.
+- DOM targeting is standardized through `data-testid`, which reduces selector drift from purely presentational changes.
+- The framework uses explicit URL waits around login/logout because the app calls `window.location.reload()` in those flows.
+- Count-based assertions such as `wait_for_count()` are used for sections that are conditionally removed from the DOM, not just hidden.
 
 ### Test Design
 
@@ -64,27 +93,58 @@ This keeps the framework maintainable. The page objects remove duplication, but 
 - The `authenticated_dashboard` fixture composes the login and dashboard page objects into a reusable authenticated starting point.
 - Randomized task data is used where uniqueness matters to avoid accidental collisions.
 - Test execution is ordered logically: login first, then task flows, then urgent events, and finally events history.
-
 ---
 
 ## Project Structure
 
 ```
+├── .gitignore
+├── BUGS.md
+├── README.md
+├── eslint.config.js
+├── index.html
+├── package-lock.json
+├── package.json
+├── pytest.ini
+├── requirements.txt
+├── vite.config.js
+├── public/
+│   └── vite.svg
 ├── src/                    # React app under test
+│   ├── App.css
+│   ├── App.jsx
+│   ├── index.css
+│   ├── main.jsx
+│   ├── assets/
+│   │   └── react.svg
+│   └── pages/
+│       ├── Dashboard.css
+│       ├── Dashboard.jsx
+│       ├── Login.css
+│       └── Login.jsx
 ├── tests/
-│   ├── config/            # Environment and framework settings
-│   ├── pages/             # Page objects
-│   ├── utils/             # Shared helpers and constants
+│   ├── .env.example
+│   ├── __init__.py
 │   ├── conftest.py        # Pytest fixtures and pytest-playwright overrides
+│   ├── config/            # Environment and framework settings
+│   │   ├── __init__.py
+│   │   └── settings.py
+│   ├── pages/             # Page objects
+│   │   ├── __init__.py
+│   │   ├── base_page.py
+│   │   ├── dashboard_page.py
+│   │   └── login_page.py
 │   ├── test_login.py
 │   ├── test_dashboard_tasks.py
 │   ├── test_urgent_events.py
-│   └── test_events_history.py
-├── tests/reports/         # HTML report and Playwright artifacts
-├── BUGS.md                # QA findings
-├── pytest.ini             # Pytest configuration
-└── requirements.txt       # Python dependencies
+│   ├── test_events_history.py
+│   └── utils/             # Shared helpers and constants
+│       ├── __init__.py
+│       └── helpers.py
+└── tests/reports/         # HTML report and Playwright artifacts
 ```
+
+The `__init__.py` files are kept intentionally. They define the Python package layout under `tests/` and support clean imports such as `from tests.pages.login_page import LoginPage`.
 
 ---
 
@@ -212,6 +272,16 @@ python -m pytest -m events_history   # Events history tests only
 python -m pytest -k "delete"         # All tests with "delete" in the name
 ```
 
+### Run a concrete implemented scenario
+
+```bash
+python -m pytest tests/test_login.py -k "missing_or_blank_fields_show_error" -v
+python -m pytest tests/test_dashboard_tasks.py -k "newest_first" -v -s
+python -m pytest tests/test_urgent_events.py -k "marked_urgent_has_visual_indicator" --headed -v
+```
+
+These targeted runs are useful when debugging one business rule without paying the cost of the entire suite.
+
 ---
 
 ## Viewing Reports
@@ -245,6 +315,13 @@ The suite covers the four functional areas from the assignment:
 - Tasks: creation, deletion, ordering, modal behavior, empty state, edge cases, and persistence after reload.
 - Urgent Events: creation, deletion, event-type coverage, checkbox behavior, visual urgent styling, and persistence after reload.
 - Events History: open/close behavior, empty state, task history creation, ordering, persistence, and known gaps in history tracking.
+
+Representative implemented checks include:
+
+- login validation through parametrized credential combinations in `test_missing_or_blank_fields_show_error`
+- task ordering verification in `test_add_multiple_tasks_shows_newest_first`
+- urgent styling verification through computed CSS values in `test_add_urgent_event_marked_urgent_has_visual_indicator`
+- history persistence and known behavior characterization in `test_tasks_persist_across_logout_login` and `test_event_row_not_created_for_urgent_events`
 
 The goal was broad functional coverage with a maintainable suite, not inflated test counts. Where current application behavior is known to be incorrect, a few tests intentionally characterize that behavior so the defect is reproducible and reviewable.
 
