@@ -79,7 +79,7 @@ This combination also maps well to the way the suite is written today:
 
 - Parametrization is used intentionally where the same behavior is validated across multiple inputs. In particular, the login suite uses parametrized cases for missing and blank credentials, and the urgent-events suite uses parametrized coverage for all supported event types.
 - Module-level markers (`login`, `tasks`, `urgent_events`, `events_history`) make focused runs simple.
-- The `authenticated_dashboard` fixture composes the login and dashboard page objects into a reusable authenticated starting point.
+- The `authenticated_dashboard` fixture bypasses the UI login flow by injecting the `authUser` localStorage key directly via `add_init_script`, then navigating straight to `/dashboard`. This avoids repeating the login UI in every dashboard test (login coverage already lives in `test_login.py`) and eliminates the `window.location.reload()` race that the app triggers on form submission. For apps with real backend sessions, Playwright's `storage_state` would be the right tool — here, a single localStorage key is all the app checks.
 - Randomized task data is used where uniqueness matters to avoid accidental collisions.
 - Test execution is ordered logically: login first, then task flows, then urgent events, and finally events history.
 ---
@@ -348,7 +348,7 @@ The suite contains **~66 test cases** (including parametrized expansions) across
 
 ## Bugs & QA Findings
 
-All bugs that i found are documented in [BUGS.md](BUGS.md), including severity, reproduction steps, expected vs actual behavior, and impact where relevant.
+All bugs are documented in [BUGS.md](BUGS.md), including severity, reproduction steps, expected vs actual behavior, and impact where relevant.
 
 The most important findings are weak authentication, dashboard access bypass via localStorage, session data leakage across logout/login, and incomplete or misleading event-history behavior.
 

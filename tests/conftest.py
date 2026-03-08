@@ -68,9 +68,18 @@ def dashboard_page(page: Page) -> DashboardPage:
 
 
 @pytest.fixture()
-def authenticated_dashboard(login_page: LoginPage, dashboard_page: DashboardPage) -> DashboardPage:
-    """Log in with the default user and return the dashboard page object."""
-    login_page.open()
-    login_page.login_as_default_user()
+def authenticated_dashboard(page: Page, dashboard_page: DashboardPage) -> DashboardPage:
+    """
+    Log in by injecting the auth state directly into the browser context, 
+    bypassing the UI login flow for speed and isolation.
+    """
+    #  Injecting localStorage item before the page's JavaScript executes
+    page.context.add_init_script(
+        f"window.localStorage.setItem('authUser', '{settings.DEFAULT_USERNAME}');"
+    )
+    
+    # Navigating straight to the protected route
+    dashboard_page.navigate("/dashboard")
     dashboard_page.should_be_visible()
+    
     return dashboard_page
