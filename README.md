@@ -3,7 +3,7 @@
 Automated test framework for the Kela Task Board application using **Playwright** and **Pytest**.
 
 > Base application provided by assignment: [github.com/hiladre/kela](https://github.com/hiladre/kela)  
-> This repository contains both the app under test (`src/`) and the full automation solution (`tests/`).
+> This repository contains the full automation solution for the Kela Task Board application, it includes both the test automation infrastructure and the app code itself.
 
 ---
 
@@ -46,17 +46,6 @@ BasePage  ->  LoginPage / DashboardPage  ->  test modules
 - Test modules stay focused on business scenarios and assertions rather than selectors.
 
 In practice, the Page Object Model is used to expose business actions such as `login()`, `add_task()`, `delete_task()`, `add_urgent_event()`, and `open_events_section()` rather than low-level click/fill wrappers for every element. That keeps the tests readable while still making failures traceable back to the UI.
-
-Example from the implemented flow:
-
-```python
-@pytest.fixture()
-def authenticated_dashboard(login_page: LoginPage, dashboard_page: DashboardPage) -> DashboardPage:
-    login_page.open()
-    login_page.login_as_default_user()
-    dashboard_page.should_be_visible()
-    return dashboard_page
-```
 
 This keeps the framework maintainable. The page objects remove duplication, but the suite still reads like Playwright rather than a second test framework layered on top of it.
 
@@ -101,27 +90,8 @@ This combination also maps well to the way the suite is written today:
 ├── .gitignore
 ├── BUGS.md
 ├── README.md
-├── eslint.config.js
-├── index.html
-├── package-lock.json
-├── package.json
 ├── pytest.ini
 ├── requirements.txt
-├── vite.config.js
-├── public/
-│   └── vite.svg
-├── src/                    # React app under test
-│   ├── App.css
-│   ├── App.jsx
-│   ├── index.css
-│   ├── main.jsx
-│   ├── assets/
-│   │   └── react.svg
-│   └── pages/
-│       ├── Dashboard.css
-│       ├── Dashboard.jsx
-│       ├── Login.css
-│       └── Login.jsx
 ├── tests/
 │   ├── .env.example
 │   ├── __init__.py
