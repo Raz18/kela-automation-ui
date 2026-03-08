@@ -279,21 +279,60 @@ playwright show-trace tests/reports/artifacts/<trace-file>.zip
 
 ## Test Coverage
 
-The suite covers the four functional areas from the assignment:
+The suite contains **~66 test cases** (including parametrized expansions) across **4 modules** and covers the four functional areas from the assignment. The goal was broad functional coverage with a maintainable suite, not inflated test counts. Where current application behavior is known to be incorrect, a few tests intentionally characterize that behavior so the defect is reproducible and reviewable.
 
-- Login: happy path, validation errors, route-protection behavior, logout, and auth storage checks.
-- Tasks: creation, deletion, ordering, modal behavior, empty state, edge cases, and persistence after reload.
-- Urgent Events: creation, deletion, event-type coverage, checkbox behavior, visual urgent styling, and persistence after reload.
-- Events History: open/close behavior, empty state, task history creation, ordering, persistence, and known gaps in history tracking.
+### `test_login.py` — 19 tests
 
-Representative implemented checks include:
+| Class | Tests | What is verified |
+|---|---|---|
+| `TestLoginPageUI` | 2 | Login page renders correctly; username, password, and submit elements are present; password field is masked (`type="password"`). |
+| `TestLoginValidation` | 8 | **Parametrized** — 5 combinations of empty/whitespace username and password produce a validation error; 2 short passwords (`"abc"`, `"123"`) trigger a length error; boundary check that a 4-character password succeeds. |
+| `TestLoginSuccess` | 5 | Successful login redirects to dashboard; logged-in username is displayed; special-character usernames work; `authUser` stored in localStorage; previous error clears after a successful retry. |
+| `TestLoginNavigation` | 4 | Unauthenticated user is redirected from `/dashboard`; unknown routes redirect to login; logout returns to login; logout clears `authUser` from localStorage. |
 
-- login validation through parametrized credential combinations in `test_missing_or_blank_fields_show_error`
-- task ordering verification in `test_add_multiple_tasks_shows_newest_first`
-- urgent styling verification through computed CSS values in `test_add_urgent_event_marked_urgent_has_visual_indicator`
-- history persistence and known behavior characterization in `test_tasks_persist_across_logout_login` and `test_event_row_not_created_for_urgent_events`
+**Testing techniques used:** `pytest.mark.parametrize` for credential matrix, `localStorage` assertions via Playwright `evaluate()`, URL waits for full-page reloads caused by the app's `window.location.reload()`.
 
-The goal was broad functional coverage with a maintainable suite, not inflated test counts. Where current application behavior is known to be incorrect, a few tests intentionally characterize that behavior so the defect is reproducible and reviewable.
+### `test_dashboard_tasks.py` — 19 tests
+
+| Class | Tests | What is verified |
+|---|---|---|
+| `TestAddTaskDialog` | 4 | Dialog opens with correct title; closes on cancel; fields are empty on first open; fields reset after adding a task and reopening. |
+| `TestAddTask` | 6 | Create task with all fields (name, time, description); create task with name only (defaults shown); submit without name blocked by HTML validation; newest task appears first; special-character names (including `<script>` tags); very long task names (200 chars). |
+| `TestDeleteTask` | 3 | Delete a single task; delete the first of two tasks (remaining task checked); delete the last task shows "No tasks" empty state. |
+| `TestTaskListUI` | 3 | Empty state message visible on fresh dashboard; task persists after `page.reload()`; tasks and history persist across logout → login cycle (same browser context). |
+| `TestTaskEdgeCases` | 3 | Whitespace-only task name does not submit; rapid add/delete cycles (3×); delete all tasks one-by-one with count assertions after each step. |
+
+**Testing techniques used:** `random_task_name()` helper for unique test data, `authenticated_dashboard` fixture for pre-login, count-based waits via `wait_for_count()`, HTML `validationMessage` check via `evaluate()`.
+
+### `test_urgent_events.py` — 19 tests
+
+| Class | Tests | What is verified |
+|---|---|---|
+| `TestUrgentEventDialog` | 6 | Dialog opens/closes (cancel button and overlay click); fields reset on reopen; urgent checkbox toggles on/off; submit without event type does not add. |
+| `TestAddUrgentEvent` | 10 | **Parametrized** — each of the 4 event types (`attack`, `assault`, `breach`, `red`) adds correctly with its label; full-field creation with urgent flag; type-only creation shows defaults; urgent events show red styling (`background-color`, `border-left-color`); non-urgent events have neutral styling; newest event appears first across 3 events. |
+| `TestDeleteUrgentEvent` | 2 | Delete a single event; delete one of two events (remaining event verified). |
+| `TestUrgentEventPersistence` | 1 | Urgent event and its urgent flag survive `page.reload()`. |
+
+**Testing techniques used:** `pytest.mark.parametrize` over `URGENT_EVENT_TYPES` list, computed CSS property assertions (`background-color`, `border-left-color`) for visual styling verification, DOM count waits for the section that is removed from DOM when empty.
+
+### `test_events_history.py` — 9 tests
+
+| Class | Tests | What is verified |
+|---|---|---|
+| `TestEventsToggle` | 3 | Events section hidden by default (DOM count = 0); toggle shows then hides the section; section title reads "Add History" (characterizes [BUG-002](BUGS.md)). |
+| `TestEventsContent` | 6 | Empty state shows "No tasks added yet." message; adding a task creates a history row with correct text; 3 tasks produce 3 rows in newest-first order; adding an urgent event does **not** create a history row; deleting a task does **not** remove its history row; history persists after `page.reload()`. |
+
+**Testing techniques used:** DOM-removal detection (section element count goes to 0 instead of `display: none`), text content assertions on history rows with `f'Task "{name}" added at'` pattern matching.
+
+### Cross-cutting coverage
+
+| Concern | How it is tested |
+|---|---|
+| **State isolation** | Each test gets a fresh `BrowserContext` via pytest-playwright, clearing cookies and localStorage. |
+| **Persistence** | Reload tests in tasks, urgent events, and history modules verify localStorage-backed data survives navigation. |
+| **Ordering** | Tasks, urgent events, and history rows are all verified to display newest-first. |
+| **Edge cases** | Special characters, XSS-like payloads, whitespace-only inputs, long strings, and rapid add/delete cycles. |
+| **Bug characterization** | 5 tests explicitly document current buggy behavior (linked to BUGS.md) so defects are reproducible during review. |
 
 ### Coverage Notes
 
@@ -309,7 +348,7 @@ The goal was broad functional coverage with a maintainable suite, not inflated t
 
 ## Bugs & QA Findings
 
-All bugs are documented in [BUGS.md](BUGS.md), including severity, reproduction steps, expected vs actual behavior, and impact where relevant.
+All bugs that i found are documented in [BUGS.md](BUGS.md), including severity, reproduction steps, expected vs actual behavior, and impact where relevant.
 
 The most important findings are weak authentication, dashboard access bypass via localStorage, session data leakage across logout/login, and incomplete or misleading event-history behavior.
 
